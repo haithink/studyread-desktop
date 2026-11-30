@@ -226,6 +226,8 @@ def export_session(session_id):
             lines += [f"来源：PDF 第 {c['page']} 页", '']
         if c.get('selection'):
             lines += ['> ' + c['selection'].replace('\n', '\n> '), '']
+        if c.get('assistantQuote'):
+            lines += ['引用 AI 回答：', '', '> ' + c['assistantQuote']['text'].replace('\n', '\n> '), '']
         for name in image_names(c):
             lines += [f"![提问图片](attachments/{name})", '']
         lines += [m['content'], '']

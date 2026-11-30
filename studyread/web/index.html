@@ -45,7 +45,7 @@
         <div id="find-bar" hidden><input id="pdf-find" type="search" placeholder="搜索 PDF 正文" aria-label="搜索 PDF 正文"><span id="find-count" role="status" aria-live="polite"></span><button id="find-prev" class="icon-button" aria-label="上一个匹配">↑</button><button id="find-next" class="icon-button" aria-label="下一个匹配">↓</button><button id="find-close" class="icon-button" aria-label="关闭搜索">×</button></div>
         <div id="pdf-loading">正在打开 PDF…</div>
         <div id="pdf-container" tabindex="0"><div id="pdf-viewer" class="pdfViewer"></div><div id="crop-box" hidden></div></div>
-        <button id="selection-action" class="primary" hidden>＋ 加入提问</button>
+        <div id="selection-tools" role="group" aria-label="选中文字操作" hidden><button id="selection-copy" class="quiet">复制</button><button id="selection-action" class="primary">＋ 加入提问</button></div>
         <footer class="pdf-status"><span id="pdf-page-label">选中文字提问，或框选公式与图示</span><span id="save-state">阅读位置自动保存</span></footer>
       </main>
       <div id="chat-divider" role="separator" aria-label="调整问答面板宽度"></div>
@@ -60,7 +60,7 @@
           <textarea id="question" placeholder="这里为什么成立？也可 Ctrl+V 粘贴截图后提问。" rows="3" aria-label="向教材提问"></textarea>
           <div class="composer-options"><label title="将右侧标注的引用页整页截图一起发给模型，以便识别公式和图示；框选时只发送所选区域。需要支持图片的模型。"><input id="attach-page" type="checkbox">附引用页整页截图</label><span id="source-page"></span></div>
           <div class="composer-bottom"><button type="button" id="model-indicator" class="model-pill settings-open">配置模型</button><button type="button" id="stop-answer" class="quiet" hidden>■ 停止</button><button type="submit" id="send-question" class="primary">发送 ↑</button></div>
-          <div class="composer-hint">Ctrl+V 粘贴图片 · Enter 发送 · Shift+Enter 换行</div>
+          <div class="composer-hint">选中回答可复制或加入提问 · Enter 发送 · Shift+Enter 换行</div>
         </form>
       </aside>
     </div>

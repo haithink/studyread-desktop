@@ -4,6 +4,7 @@ const {spawn}=require('node:child_process');
 const {mkdtemp,readFile,writeFile,mkdir,rm}=require('node:fs/promises');
 const path=require('node:path');
 const {tmpdir}=require('node:os');
+const {selectAnswer,clickElement}=require('./chat_selection.cjs');
 const root=path.resolve(__dirname,'..');
 const firstPage=process.env.STUDYREAD_SAMPLE_PDF?24:2;
 const secondPage=process.env.STUDYREAD_SAMPLE_PDF?25:4;
@@ -88,11 +89,27 @@ test('real PDF reading, quoted chat, math, history, crop, persistence and narrow
   assert.equal(await page.evaluate('window.studyread.state.selected.page'),firstPage);
   await page.evaluate("document.getElementById('question').value='Please explain the selected paragraph.';document.getElementById('ask-form').requestSubmit()");
   await until(()=>page.evaluate("window.studyread.state.messageRows.length===2&&!document.getElementById('stop-answer').hidden"),'streaming visible');
+  await until(()=>page.evaluate("document.querySelector('.message.assistant .message-body p')?.textContent==='从牛顿第二定律开始：'"),'first streamed paragraph');
+  const streamedQuote=await selectAnswer(page);
   await until(()=>page.evaluate("window.studyread.state.messageRows.at(-1)?.status==='complete'"),'first response');
+  assert.equal(await page.evaluate('getSelection().toString().trim()'),streamedQuote,'streaming preserves the selected DOM until released');
+  await page.evaluate('getSelection().removeAllRanges()');
+  await until(()=>page.evaluate("document.querySelector('.message.assistant .message-body').textContent.includes('本轮引用与推导将保存在同一会话')"),'final streamed content catches up after releasing selection');
   assert.ok(await page.evaluate("document.querySelectorAll('.katex').length>=2"));
   assert.equal(await page.evaluate("window.studyread.state.messageRows[0].context.page"),firstPage);
+  await page.evaluate(`window.studyread.viewer.currentPageNumber=${secondPage}`);
+  const quote=await selectAnswer(page);
+  const quotedId=await page.evaluate('window.studyread.state.pendingSelection.messageId');
+  await clickElement(page,'selection-action');
+  assert.equal(await page.evaluate('window.studyread.state.selected.text'),quote);
+  assert.match(await page.evaluate("document.getElementById('context-label').textContent"),/引用 AI 回答/);
+  assert.equal(await page.evaluate("document.activeElement.id"),'question');
   await page.evaluate("document.getElementById('question').value='How does this relate to the previous result?';document.getElementById('ask-form').requestSubmit()");
   await until(()=>page.evaluate("window.studyread.state.messageRows.length===4&&window.studyread.state.messageRows.at(-1).status==='complete'"),'follow-up');
+  assert.deepEqual(await page.evaluate('window.studyread.state.messageRows[2].context.assistantQuote'),{messageId:quotedId,text:quote});
+  assert.equal(await page.evaluate('window.studyread.state.messageRows[2].context.page'),firstPage);
+  assert.equal(await page.evaluate('window.studyread.state.messageRows[2].context.selection'),'');
+  assert.ok(await page.evaluate("document.querySelector('.message-quote').textContent.includes('引用 AI 回答')"));
   assert.ok(await page.evaluate("window.studyread.state.messageRows.at(-1).content.includes('3 条消息')"));
   // No untrusted HTML executes and LaTeX survives Markdown parsing.
   assert.equal(await page.evaluate("(()=>{const f=window.studyread.mathMarkdown('<img src=x onerror=alert(1)> **proof** $$\\\\frac{1}{2}mv^2$$');return f.querySelectorAll('img').length})()"),0);
@@ -106,6 +123,7 @@ test('real PDF reading, quoted chat, math, history, crop, persistence and narrow
   await page.evaluate(`window.studyread.openBook(${JSON.stringify(info.book)})`);
   assert.equal(await page.evaluate('window.studyread.viewer.currentPageNumber'),secondPage);
   assert.equal(await page.evaluate('window.studyread.state.messageRows.length'),4);
+  assert.equal(await page.evaluate('window.studyread.state.messageRows[2].context.assistantQuote.text'),quote);
   await until(fitsWidth,'restored body page fits width');
   assert.ok(await page.evaluate("(()=>{const v=window.studyread.viewer,p=v.getPageView(v.currentPageNumber-1),c=document.getElementById('pdf-container');return Math.abs((c.getBoundingClientRect().top-p.div.getBoundingClientRect().top)/p.div.offsetHeight-.18)<.025})()"),'saved within-page reading position restored');
   // Real pointer crop on a PDF canvas, not an API-only imitation.

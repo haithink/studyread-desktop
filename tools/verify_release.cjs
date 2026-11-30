@@ -1,10 +1,11 @@
 // Verify the packaged executable's actual WebView2, not the development browser.
-const {spawn}=require('node:child_process');
+const {spawn,spawnSync}=require('node:child_process');
 const {mkdtemp,rm,writeFile,mkdir}=require('node:fs/promises');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
 const http=require('node:http');
 const assert=require('node:assert/strict');
+const {selectAnswer,clickElement}=require('../tests/chat_selection.cjs');
 const root=path.resolve(__dirname,'..');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,label,seconds=30){const end=Date.now()+seconds*1000;while(Date.now()<end){const r=await fn();if(r)return r;await pause(150);}throw new Error('Timeout: '+label);}
@@ -49,11 +50,43 @@ async function main(){
   assert.match(await page.evaluate("document.getElementById('find-count').textContent"),/^\d+\/[1-9]\d*$/);
   await page.evaluate("document.getElementById('pdf-find').value='';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
   assert.equal(await page.evaluate("document.getElementById('find-count').textContent"),'');
+  // Seed an isolated saved answer without calling a personal/paid model.
+  const bookId=await page.evaluate('window.studyread.state.book.id');
+  const seeded=spawnSync(path.join(root,'.venv/Scripts/python.exe'),['-X','utf8','-c',
+   "import sys;from studyread import store,context;s=store.book(sys.argv[1])['current_session'];store.add_message(s,'user','Explain force',context.extract(sys.argv[1],24));store.add_message(s,'assistant','质量保持不变。\\n\\n$$F=ma$$')",bookId],
+   {cwd:root,windowsHide:true,encoding:'utf8',env:{...process.env,STUDYREAD_DATA_DIR:dir}});
+  assert.equal(seeded.status,0,seeded.stderr);
+  await page.evaluate("document.getElementById('session-select').dispatchEvent(new Event('change'))");
+  await until(()=>page.evaluate('window.studyread.state.messageRows.length===2'),'saved native answer');
+  assert.notEqual(await page.evaluate('getComputedStyle(document.body).userSelect'),'none','native shell enables document selection');
+  const quote=await selectAnswer(page);
+  await clickElement(page,'selection-copy');
+  await until(()=>page.evaluate("document.getElementById('toast').textContent==='已复制所选文字'"),'native copy button');
+  const shortcut=async(key,code)=>{
+   await page.send('Input.dispatchKeyEvent',{type:'keyDown',key,code:'Key'+key.toUpperCase(),modifiers:2,windowsVirtualKeyCode:code});
+   await page.send('Input.dispatchKeyEvent',{type:'keyUp',key,code:'Key'+key.toUpperCase(),modifiers:0,windowsVirtualKeyCode:code});
+  };
+  const pasteQuestion=async()=>{
+   await page.evaluate("document.getElementById('question').value='';document.getElementById('question').focus()");
+   await shortcut('v',86);
+   await until(async()=>await page.evaluate("document.getElementById('question').value.trim()")===quote,'native clipboard text pasted into question');
+  };
+  await pasteQuestion();
+  const clipboardReset=await page.send('Runtime.evaluate',{expression:"navigator.clipboard.writeText('StudyRead Ctrl+C test sentinel')",awaitPromise:true,userGesture:true});
+  assert.ok(!clipboardReset.exceptionDetails,'reset clipboard before independently verifying Ctrl+C');
+  await selectAnswer(page);await shortcut('c',67);await pasteQuestion();
+  await selectAnswer(page);await clickElement(page,'selection-action');
+  assert.equal(await page.evaluate('window.studyread.state.selected.kind'),'assistant');
+  assert.equal(await page.evaluate('window.studyread.state.selected.page'),24);
+  assert.equal(await page.evaluate('window.studyread.state.selected.text'),quote);
+  assert.match(await page.evaluate("document.getElementById('context-label').textContent"),/引用 AI 回答/);
+  await clickElement(page,'clear-context');
+  assert.equal(await page.evaluate("document.getElementById('context-chip').hidden"),true);
   assert.deepEqual(page.errors,[]);
   await mkdir(path.join(root,'_test_artifacts'),{recursive:true});
   const shot=await page.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
   await writeFile(path.join(root,'_test_artifacts/packaged-reader.png'),Buffer.from(shot.data,'base64'));
-  console.log('PACKAGED PASS: WebView2, 739-page book, fit width, math, clipboard image preview/removal, PDF search count/navigation and native bridge');
+  console.log('PACKAGED PASS: WebView2, 739-page book, fit width, math, clipboard images, PDF search, native answer mouse selection, copy button, Ctrl+C/Ctrl+V and quoted follow-up');
  } finally{
   page?.close();child.kill();await pause(1000);
   await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250});

@@ -92,7 +92,8 @@ class ApplicationServer:
                 return {'ok': True}
             if path == 'ask':
                 return self.chat.ask(data['sessionId'], data['question'], data['page'],
-                                     data.get('selection', ''), data.get('rect'), data.get('attachImage', False), data.get('images'))
+                                     data.get('selection', ''), data.get('rect'), data.get('attachImage', False), data.get('images'),
+                                     data.get('assistantQuote'))
             if path == 'retry':
                 return self.chat.retry(data['sessionId'], data['messageId'])
             if path == 'cancel':

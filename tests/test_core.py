@@ -122,6 +122,47 @@ def test_duplicate_generation_cancel_and_retry(textbook, model, monkeypatch):
     assert len(store.messages(sid)) == 2 and store.messages(sid)[-1]['content'] == 'Finished derivation'
 
 
+def test_quote_answer_persists_and_uses_original_question_page(textbook, model, monkeypatch):
+    seen = []
+    def fake(profile, system, messages, delta, cancel, responses):
+        seen.append(messages)
+        delta('在质量 **不变** 时，可以使用这个关系。')
+    monkeypatch.setattr(llm, 'stream', fake)
+    chat = ChatService()
+    sid = textbook['current_session']
+    first = chat.ask(sid, 'Explain force', 2)
+    until(lambda: chat.get(first['id'])['status'] == 'complete')
+    quote = {'messageId': first['messageId'], 'text': '在质量 不变 时，可以使用这个关系。'}
+    # The reader has since moved to another page. Rendered Markdown differs
+    # from the saved answer, but its source remains the same question/page.
+    second = chat.ask(sid, '为什么要求质量不变？', 4, assistant_quote=quote)
+    until(lambda: chat.get(second['id'])['status'] == 'complete')
+    saved = store.messages(sid)[-2]['context']
+    assert saved['page'] == 2 and saved['selection'] == '' and saved['assistantQuote'] == quote
+    assert '<quoted_assistant>\n' + quote['text'] in seen[-1][-1]['text']
+    assert '并非教材原文' in seen[-1][-1]['text'] and '<quoted_selection>' not in seen[-1][-1]['text']
+    with zipfile.ZipFile(io.BytesIO(export_zip(sid))) as archive:
+        exported = archive.read('conversation.md').decode()
+        assert '引用 AI 回答' in exported and quote['text'] in exported
+    # Reloading conversation reconstructs the saved quote for subsequent turns.
+    messages, _ = context.conversation(sid, model)
+    assert quote['text'] in messages[-2]['text']
+
+
+def test_invalid_answer_quotes_leave_no_saved_question(textbook, model):
+    sid = textbook['current_session']
+    user = store.add_message(sid, 'user', 'Question', context.extract(textbook['id'], 2))
+    other = store.new_session(textbook['id'])['id']
+    foreign = store.add_message(other, 'assistant', 'Unrelated answer')
+    assistant = store.add_message(sid, 'assistant', 'Answer')
+    for quote in ([], {'messageId': user, 'text': 'Question'}, {'messageId': foreign, 'text': 'Unrelated'},
+                  {'messageId': 'missing', 'text': 'Quote'}, {'messageId': assistant, 'text': ''},
+                  {'messageId': assistant, 'text': 'x' * 12001}, {'messageId': assistant, 'text': 12}):
+        with pytest.raises(ValueError):
+            ChatService().ask(sid, 'Follow up', 2, assistant_quote=quote)
+    assert len(store.messages(sid)) == 2
+
+
 def test_restart_marks_partial_interrupted(textbook):
     sid = textbook['current_session']
     store.add_message(sid, 'user', 'Continue')

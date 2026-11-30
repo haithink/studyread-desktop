@@ -66,7 +66,8 @@ def main():
             import webview
             bridge = NativeBridge()
             bridge._window = webview.create_window(f'理读 · StudyRead v{__version__}', server.url,
-                                                  js_api=bridge, width=1440, height=940, min_size=(1000, 680))
+                                                  js_api=bridge, width=1440, height=940, min_size=(1000, 680),
+                                                  text_select=True)
             webview.start(gui='edgechromium', debug=args.debug,
                           icon=str(Path(__file__).resolve().parent / 'studyread' / 'web' / 'icon.ico'),
                           storage_path=str(config.data_dir() / 'webview'), private_mode=True)

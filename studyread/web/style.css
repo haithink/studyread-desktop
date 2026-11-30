@@ -12,3 +12,12 @@ dialog{border:1px solid #d9e2d4;border-radius:13px;max-width:620px;width:90vw;pa
 .remove-image{position:absolute;right:-5px;top:-5px;width:20px;height:20px;padding:0;border-radius:50%;background:#3b6358;color:#fff;font-size:15px;line-height:20px;box-shadow:0 1px 4px #0002}
 .remove-image:hover{background:#9b5b48}
 .pasted-hint{font-size:9px;color:#7a8e77}
+
+#selection-tools{position:fixed;z-index:30;display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--paper);box-shadow:0 3px 12px #0002;user-select:none}
+#selection-tools button{font-size:11px;padding:7px 12px}
+#selection-tools #selection-action{position:static;box-shadow:none}
+.message-body,.message-quote{-webkit-user-select:text;user-select:text;cursor:text}
+.message-body ::selection,.message-quote ::selection{background:#cfe4db;color:#173f45}
+.message-quote{border-left:2px solid #adc7b5;background:#f0f3eb;border-radius:0 5px 5px 0;margin:0 0 10px;padding:8px 10px;font-size:11px;line-height:1.7}
+.message-quote>div{font-size:10px;color:var(--green);margin-bottom:3px}
+.message-quote p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto}

@@ -162,13 +162,13 @@ function find(again=false,previous=false){
 bind('pdf-find','input',()=>find());bind('find-next','click',()=>find(true));bind('find-prev','click',()=>find(true,true));
 bind('pdf-find','keydown',e=>{if(e.key==='Enter'){e.preventDefault();find(true,e.shiftKey);}});
 bind('find-close','click',()=>{$('find-bar').hidden=true;eventBus.dispatch('findbarclose',{source:window});});
-document.addEventListener('keydown',e=>{if(!state.book)return;if((e.ctrlKey||e.metaKey)&&e.key==='f'&&!$('settings-dialog').open){e.preventDefault();$('find-bar').hidden=false;$('pdf-find').focus();}if(e.key==='Escape'){setCrop(false);$('selection-action').hidden=true;}});
+document.addEventListener('keydown',e=>{if(!state.book)return;if((e.ctrlKey||e.metaKey)&&e.key==='f'&&!$('settings-dialog').open){e.preventDefault();$('find-bar').hidden=false;$('pdf-find').focus();}if(e.key==='Escape'){setCrop(false);hideSelectionTools();}});
 
 async function openBook(id){
   await saveProgress();
   const openId=++state.opening;++state.polling;state.job=null;
   state.restoring=true;clearTimeout(state.progressTimer);state.selected=null;state.pendingSelection=null;setCrop(false);
-  $('context-chip').hidden=true;$('selection-action').hidden=true;$('pdf-loading').hidden=false;$('find-bar').hidden=true;
+  $('context-chip').hidden=true;hideSelectionTools();$('pdf-loading').hidden=false;$('find-bar').hidden=true;
   $('pdf-find').value='';pdfFindState=FindState.FOUND;renderFindCount();
   $('library').hidden=true;$('reader').hidden=false;
   try {
@@ -209,19 +209,53 @@ bind('back-library','click',async()=>{await saveProgress();saveDraft();++state.p
 document.addEventListener('visibilitychange',()=>{if(document.hidden){saveDraft();saveProgress().catch(()=>{});}});
 window.addEventListener('pagehide',()=>{saveDraft();saveProgress().catch(()=>{});});
 
-function setContext(value){state.selected=value;$('context-chip').hidden=!value;if(value){$('context-label').textContent=`${value.rect?'框选公式 / 图示':'选中原文'} · PDF 第 ${value.page} 页`;$('context-preview').textContent=value.text||'所选区域将以图片发送，请使用支持图片的模型';}$('selection-action').hidden=true;updateSource();$('question').focus();}
+function hideSelectionTools(){state.pendingSelection=null;$('selection-tools').hidden=true;}
+function setContext(value){
+  state.selected=value;$('context-chip').hidden=!value;
+  if(value){$('context-label').textContent=`${value.kind==='assistant'?'引用 AI 回答':value.rect?'框选公式 / 图示':'选中原文'} · PDF 第 ${value.page} 页`;$('context-preview').textContent=value.text||'所选区域将以图片发送，请使用支持图片的模型';}
+  hideSelectionTools();window.getSelection()?.removeAllRanges();updateSource();$('question').focus();
+}
 bind('clear-context','click',()=>setContext(null));
-$('pdf-container').addEventListener('mouseup',e=>{
-  if(state.crop)return;
+function showSelectionTools(e){
+  hideSelectionTools();if(state.crop)return;
   const selection=window.getSelection();const text=selection?.toString().trim();
-  const node=selection?.anchorNode?.parentElement;const start=node?.closest('.page');const end=selection?.focusNode?.parentElement?.closest('.page');
-  if(!text||!start||!$('pdf-viewer').contains(start)){ $('selection-action').hidden=true;return; }
-  if(start!==end){toast('请在同一页内选中要提问的段落，跨页问题可直接描述页码');return;}
-  state.pendingSelection={text:text.slice(0,12000),page:Number(start.dataset.pageNumber)};
-  $('selection-action').style.left=Math.min(innerWidth-150,Math.max(5,e.clientX-40))+'px';$('selection-action').style.top=Math.min(innerHeight-45,e.clientY+12)+'px';$('selection-action').hidden=false;
+  if(!text||selection.isCollapsed)return;
+  const anchor=selection.anchorNode?.parentElement,focus=selection.focusNode?.parentElement;
+  const body=anchor?.closest('.message.assistant .message-body');
+  if(body&&body===focus?.closest('.message.assistant .message-body')){
+    const messageId=body.closest('.message').dataset.message;
+    const index=state.messageRows.findIndex(m=>m.id===messageId);
+    if(index<0)return;
+    const source=state.messageRows.slice(0,index).reverse().find(m=>m.role==='user');
+    state.pendingSelection={kind:'assistant',messageId,text:text.slice(0,12000),page:source?.context?.page||currentPage()};
+  }else{
+    const start=anchor?.closest('.page'),end=focus?.closest('.page');
+    if(!start||!$('pdf-viewer').contains(start))return;
+    if(start!==end){toast('请在同一页内选中要提问的段落，跨页问题可直接描述页码');return;}
+    state.pendingSelection={text:text.slice(0,12000),page:Number(start.dataset.pageNumber)};
+  }
+  const tools=$('selection-tools');tools.hidden=false;
+  const bounds=selection.getRangeAt(0).getBoundingClientRect();
+  const x=Number.isFinite(e.clientX)?e.clientX:bounds.left;
+  const y=Number.isFinite(e.clientY)?e.clientY:bounds.bottom;
+  tools.style.left=Math.max(5,Math.min(innerWidth-tools.offsetWidth-5,x-40))+'px';
+  tools.style.top=Math.max(5,Math.min(innerHeight-tools.offsetHeight-5,y+12))+'px';
+}
+$('pdf-container').addEventListener('mouseup',showSelectionTools);
+$('messages').addEventListener('mouseup',showSelectionTools);
+$('selection-tools').addEventListener('mousedown',e=>e.preventDefault());
+bind('selection-action','click',()=>{if(state.pendingSelection)setContext(state.pendingSelection);});
+bind('selection-copy','click',async()=>{
+  const text=state.pendingSelection?.text;if(!text)return;
+  try{await navigator.clipboard.writeText(text);toast('已复制所选文字');}catch{toast('请按 Ctrl+C 复制所选文字');}
 });
-$('selection-action').addEventListener('mousedown',e=>e.preventDefault());bind('selection-action','click',()=>setContext(state.pendingSelection));
-function setCrop(value){state.crop=value;$('crop-mode').classList.toggle('active',value);$('pdf-container').classList.toggle('cropping',value);$('crop-box').hidden=true;if(value){window.getSelection()?.removeAllRanges();$('selection-action').hidden=true;toast('在一页内拖动框选公式或图示；Esc 取消');}}
+document.addEventListener('selectionchange',()=>{
+  if(!window.getSelection()?.toString().trim())hideSelectionTools();
+  for(const id of [...deferredMessages]){
+    const row=state.messageRows.find(m=>m.id===id);if(row)refreshMessage(row);else deferredMessages.delete(id);
+  }
+});
+function setCrop(value){state.crop=value;$('crop-mode').classList.toggle('active',value);$('pdf-container').classList.toggle('cropping',value);$('crop-box').hidden=true;if(value){window.getSelection()?.removeAllRanges();hideSelectionTools();toast('在一页内拖动框选公式或图示；Esc 取消');}}
 bind('crop-mode','click',()=>setCrop(!state.crop));
 let cropStart=null;
 $('pdf-container').addEventListener('pointerdown',e=>{
@@ -257,6 +291,7 @@ function renderMessage(m){
   const head=document.createElement('div');head.className='message-head';head.textContent=m.role==='user'?'你 · 提问':'理读 · 解答';el.append(head);
   const c=m.context||{};
   if(c.page){const source=document.createElement('button');source.className='message-source';source.innerHTML=`PDF 第 ${c.page} 页${c.rect?' · 所选公式 / 图示':''}${c.selection?`<span class="source-quote">${esc(c.selection)}</span>`:''}`;source.onclick=()=>jump(c.page);el.append(source);}
+  if(c.assistantQuote){const quote=document.createElement('blockquote');quote.className='message-quote';const label=document.createElement('div');label.textContent='引用 AI 回答';const text=document.createElement('p');text.textContent=c.assistantQuote.text;quote.append(label,text);el.append(quote);}
   for(const name of new Set([c.image,...(c.images||[])].filter(Boolean))){const img=document.createElement('img');img.className='context-image';img.src='attachments/'+name;img.alt=name===c.image?'提问时引用的 PDF 图片':'提问时粘贴的图片';el.append(img);}
   const body=document.createElement('div');body.className='message-body';
   if(m.role==='user')body.textContent=m.content;else body.append(mathMarkdown(m.content|| (m.status==='streaming'?'正在思考…':'')));
@@ -265,7 +300,19 @@ function renderMessage(m){
     if(m===state.messageRows.at(-1)&&m.role==='assistant'){const btn=document.createElement('button');btn.className='text-button';btn.textContent='重试';btn.onclick=action(async()=>{await api('retry',{sessionId:state.session,messageId:m.id});await loadMessages();});foot.append(btn);}el.append(foot);}
   return el;
 }
+const deferredMessages=new Set();
+function hasSelectionWithin(node){
+  const selection=window.getSelection();return !!node&&!!selection?.rangeCount&&!selection.isCollapsed&&selection.getRangeAt(0).intersectsNode(node);
+}
+function refreshMessage(row){
+  const old=$('messages').querySelector(`[data-message="${row.id}"]`);
+  // Keep the selected DOM alive while the stream continues. Refresh it once
+  // selection is released, including when the final response has already arrived.
+  if(hasSelectionWithin(old)){deferredMessages.add(row.id);return;}
+  deferredMessages.delete(row.id);if(old)old.replaceWith(renderMessage(row));
+}
 function renderMessages(){
+  deferredMessages.clear();hideSelectionTools();
   const area=$('messages');area.replaceChildren();
   if(!state.messageRows.length){area.innerHTML='<div class="chat-empty"><div class="empty-symbol">why?</div><h3>把疑问留在这一页</h3><p>选中一段原文，或框选一个公式，再开始提问。上下文会跟随每条问题保存。</p><button class="suggestion">这一页主要在讲什么？请解释关键概念。</button><button class="suggestion">这里的公式是怎么推导出来的？</button><button class="suggestion">能给我一个直观的物理图像或简单例子吗？</button></div>';
     area.querySelectorAll('.suggestion').forEach(btn=>btn.onclick=()=>{$('question').value=btn.textContent;$('question').focus();});
@@ -328,8 +375,8 @@ async function trackJob(job){
       state.job=current;
       const area=$('messages');const bottom=area.scrollHeight-area.scrollTop-area.clientHeight<100;
       let row=state.messageRows.find(m=>m.id===current.messageId);
-      if(row){Object.assign(row,{content:current.text,status:current.status,error:current.error});const old=area.querySelector(`[data-message="${current.messageId}"]`);if(old)old.replaceWith(renderMessage(row));}
-      if(bottom)area.scrollTop=area.scrollHeight;
+      if(row&&(row.content!==current.text||row.status!==current.status||row.error!==current.error)){Object.assign(row,{content:current.text,status:current.status,error:current.error});refreshMessage(row);}
+      if(bottom&&!hasSelectionWithin(area))area.scrollTop=area.scrollHeight;
       const s=current.stats;$('chat-status').textContent=`${current.status==='streaming'?'正在回答 · ':''}本次使用最近 ${s.historyTurns}/${s.totalTurns} 轮 · 历史全文已保存`;
       if(current.status!=='streaming'){setBusy(false);if(current.error)toast(current.error);state.book=await api('book?id='+state.book.id);renderSessions();return;}
     }catch(error){if(poll===state.polling){setBusy(false);toast(error.message);}return;}
@@ -347,7 +394,8 @@ bind('ask-form','submit',async e=>{
   const images=[...pastedImages()],typed=$('question').value.trim();const question=typed||(images.length?'请解释图片中的内容，结合当前阅读上下文说明。':'');if(!question)return;
   if(!activeProfile()?.hasKey){openSettings();toast('请先配置模型，也可导入刊读现有配置');return;}
   if((state.selected?.rect||$('attach-page').checked||images.length)&&!activeProfile().vision){openSettings();toast('图片提问需要支持图片的模型');return;}
-  const payload={sessionId:state.session,question,page:state.selected?.page||currentPage(),selection:state.selected?.text||'',rect:state.selected?.rect||null,attachImage:$('attach-page').checked,images:images.map(i=>i.data)};
+  const quoted=state.selected?.kind==='assistant';
+  const payload={sessionId:state.session,question,page:state.selected?.page||currentPage(),selection:quoted?'':state.selected?.text||'',rect:state.selected?.rect||null,attachImage:$('attach-page').checked,images:images.map(i=>i.data),assistantQuote:quoted?{messageId:state.selected.messageId,text:state.selected.text}:null};
   $('send-question').disabled=true;
   try{
     await api('ask',payload);const sent=new Set(images.map(i=>i.id));imageDrafts.set(payload.sessionId,(imageDrafts.get(payload.sessionId)||[]).filter(i=>!sent.has(i.id)));

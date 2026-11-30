@@ -38,11 +38,22 @@ async function main(){
   await until(()=>page.evaluate("document.querySelectorAll('#pasted-images img').length===1"),'native clipboard image handler and preview');
   await page.evaluate("document.querySelector('#pasted-images .remove-image').click()");
   assert.equal(await page.evaluate("document.getElementById('pasted-images').hidden"),true);
+  await page.evaluate("document.getElementById('find-toggle').click();document.getElementById('pdf-find').value='mass';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+  await until(()=>page.evaluate("/^\\d+\\/[1-9]\\d*$/.test(document.getElementById('find-count').textContent)&&!!document.querySelector('.textLayer .highlight.selected')"),'packaged search count agrees with PDF highlights');
+  const currentMatch=()=>page.evaluate('window.studyread.viewer.findController.selected');
+  const selected=await currentMatch();
+  await page.evaluate("document.getElementById('find-next').click()");
+  await until(async()=>JSON.stringify(await currentMatch())!==JSON.stringify(selected),'packaged next search match');
+  await page.evaluate("document.getElementById('find-prev').click()");
+  await until(async()=>JSON.stringify(await currentMatch())===JSON.stringify(selected),'packaged previous search match');
+  assert.match(await page.evaluate("document.getElementById('find-count').textContent"),/^\d+\/[1-9]\d*$/);
+  await page.evaluate("document.getElementById('pdf-find').value='';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+  assert.equal(await page.evaluate("document.getElementById('find-count').textContent"),'');
   assert.deepEqual(page.errors,[]);
   await mkdir(path.join(root,'_test_artifacts'),{recursive:true});
   const shot=await page.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
   await writeFile(path.join(root,'_test_artifacts/packaged-reader.png'),Buffer.from(shot.data,'base64'));
-  console.log('PACKAGED PASS: WebView2, 739-page book, fit width, math, clipboard image preview/removal and native bridge');
+  console.log('PACKAGED PASS: WebView2, 739-page book, fit width, math, clipboard image preview/removal, PDF search count/navigation and native bridge');
  } finally{
   page?.close();child.kill();await pause(1000);
   await rm(dir,{recursive:true,force:true,maxRetries:20,retryDelay:250});

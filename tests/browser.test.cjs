@@ -45,6 +45,44 @@ test('real PDF reading, quoted chat, math, history, crop, persistence and narrow
   await until(fitsWidth,'smaller cover fits width');
   await page.evaluate(`window.studyread.viewer.currentPageNumber=${firstPage}`);
   await until(fitsWidth,'return to body fits width');
+  if(!process.env.STUDYREAD_SAMPLE_PDF){
+   // The PDF search engine emits separate count and selected-match events.
+   await page.evaluate(`window.studyread.viewer.currentPageNumber=${secondPage}`);
+   await until(fitsWidth,'search begins in the middle of the PDF');
+   await page.evaluate("document.getElementById('find-toggle').click();document.getElementById('pdf-find').value='force';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+   await until(()=>page.evaluate("!!document.querySelector('.textLayer .highlight.selected')"),'search highlights an actual PDF match');
+   const total=await page.evaluate("(async()=>{let count=0;for(let n=1;n<=window.studyread.state.doc.numPages;n++){const p=await window.studyread.state.doc.getPage(n),text=await p.getTextContent();count+=(text.items.map(i=>i.str||'').join(' ').match(/force/gi)||[]).length;}return count;})()");
+   assert.ok(total>8);
+   const hasCount=()=>page.evaluate(`new RegExp('^\\\\d+/${total}$').test(document.getElementById('find-count').textContent)`);
+   await until(hasCount,'search count agrees with independently extracted PDF text');
+   const initial=await page.evaluate("document.getElementById('find-count').textContent");
+   await page.evaluate("document.getElementById('find-next').click()");
+   await until(()=>page.evaluate(`document.getElementById('find-count').textContent!==${JSON.stringify(initial)}`),'next search match updates the count');
+   await page.evaluate("document.getElementById('find-prev').click()");
+   await until(()=>page.evaluate(`document.getElementById('find-count').textContent===${JSON.stringify(initial)}`),'previous search match restores the count');
+   await page.evaluate("document.getElementById('pdf-find').value='Newtonian';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+   await until(()=>page.evaluate("/^\\d+\\/8$/.test(document.getElementById('find-count').textContent)"),'new query updates the total match count');
+   let match=Number((await page.evaluate("document.getElementById('find-count').textContent")).split('/')[0]);
+   while(match<8){
+    await page.evaluate("document.getElementById('find-next').click()");
+    match++;
+    await until(()=>page.evaluate(`document.getElementById('find-count').textContent==='${match}/8'`),'navigate to the last match');
+   }
+   await page.evaluate("document.getElementById('find-next').click()");
+   await until(()=>page.evaluate("document.getElementById('find-count').textContent==='1/8'"),'wrapped search resets the selected match number');
+   await page.evaluate("document.getElementById('pdf-find').value='missing-word-xyz123';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+   assert.equal(await page.evaluate("document.getElementById('find-count').textContent"),'正在搜索…');
+   await until(()=>page.evaluate("document.getElementById('find-count').textContent==='无匹配'"),'only a completed empty search reports no matches');
+   await page.evaluate("document.getElementById('pdf-find').value='force';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+   assert.equal(await page.evaluate("document.getElementById('find-count').textContent"),'正在搜索…');
+   await until(hasCount,'matches recover after an empty search');
+   await page.evaluate("document.getElementById('pdf-find').value='';document.getElementById('pdf-find').dispatchEvent(new Event('input'))");
+   assert.equal(await page.evaluate("document.getElementById('find-count').textContent"),'');
+   await page.evaluate("document.getElementById('find-close').click();document.activeElement.blur();getSelection().removeAllRanges()");
+   await page.evaluate(`window.studyread.viewer.currentPageNumber=${firstPage}`);
+   await until(fitsWidth,'return after search');
+   await until(()=>page.evaluate(`document.querySelector('.page[data-page-number="${firstPage}"] .textLayer:not([hidden]) span')?.getBoundingClientRect().height>0&&!document.querySelector('.textLayer .highlight')`),'selectable text restored after clearing search');
+  }
   // Select actual PDF text, then click the contextual ask button.
   await page.evaluate(`(()=>{const span=document.querySelector('.page[data-page-number="${firstPage}"] .textLayer span');const range=document.createRange();range.selectNodeContents(span);const s=getSelection();s.removeAllRanges();s.addRange(range);document.getElementById('pdf-container').dispatchEvent(new MouseEvent('mouseup',{bubbles:true,clientX:600,clientY:250}));document.getElementById('selection-action').click();})()`);
   assert.equal(await page.evaluate('window.studyread.state.selected.page'),firstPage);
@@ -123,5 +161,5 @@ test('real PDF reading, quoted chat, math, history, crop, persistence and narrow
   await pause(500);const screenshot=await page.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
   await writeFile(path.join(out,'browser-reader.png'),Buffer.from(screenshot.data,'base64'));
   assert.deepEqual(page.errors,[]);
- }catch(error){console.error('Browser state:',await page.evaluate("({toast:document.getElementById('toast')?.textContent,loading:document.getElementById('pdf-loading')?.textContent,errors:window.studyread?.state.messageRows})"));console.error('Browser errors:',page.errors);throw error;}
+ }catch(error){console.error('Browser state:',await page.evaluate("({toast:document.getElementById('toast')?.textContent,loading:document.getElementById('pdf-loading')?.textContent,find:document.getElementById('find-count')?.textContent,errors:window.studyread?.state.messageRows})"));console.error('Browser errors:',page.errors);throw error;}
 });

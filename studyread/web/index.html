@@ -42,7 +42,7 @@
           <button id="crop-mode" class="quiet" title="拖动框选公式或图示">▧ 框选提问</button>
           <button id="find-toggle" class="icon-button" title="搜索正文 Ctrl+F">⌕</button>
         </div>
-        <div id="find-bar" hidden><input id="pdf-find" type="search" placeholder="搜索 PDF 正文" aria-label="搜索 PDF 正文"><span id="find-count"></span><button id="find-prev" class="icon-button">↑</button><button id="find-next" class="icon-button">↓</button><button id="find-close" class="icon-button">×</button></div>
+        <div id="find-bar" hidden><input id="pdf-find" type="search" placeholder="搜索 PDF 正文" aria-label="搜索 PDF 正文"><span id="find-count" role="status" aria-live="polite"></span><button id="find-prev" class="icon-button" aria-label="上一个匹配">↑</button><button id="find-next" class="icon-button" aria-label="下一个匹配">↓</button><button id="find-close" class="icon-button" aria-label="关闭搜索">×</button></div>
         <div id="pdf-loading">正在打开 PDF…</div>
         <div id="pdf-container" tabindex="0"><div id="pdf-viewer" class="pdfViewer"></div><div id="crop-box" hidden></div></div>
         <button id="selection-action" class="primary" hidden>＋ 加入提问</button>

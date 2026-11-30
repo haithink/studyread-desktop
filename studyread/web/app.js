@@ -1,5 +1,5 @@
 import * as pdfjs from './vendor/pdfjs/build/pdf.mjs';
-const { EventBus, PDFViewer, PDFLinkService, PDFFindController } = await import('./vendor/pdfjs/web/pdf_viewer.mjs');
+const { EventBus, PDFViewer, PDFLinkService, PDFFindController, FindState } = await import('./vendor/pdfjs/web/pdf_viewer.mjs');
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/build/pdf.worker.mjs', import.meta.url).href;
 const $ = id => document.getElementById(id);
 const token = location.pathname.split('/')[1];
@@ -118,7 +118,20 @@ eventBus.on('pagechanging',({pageNumber,pageLabel})=>{
   updateSource();updateOutline(pageNumber);scheduleProgress();scheduleFit();
 });
 eventBus.on('updateviewarea',scheduleProgress);
-eventBus.on('updatefindmatchescount',({matchesCount})=>{$('find-count').textContent=matchesCount.total?`${matchesCount.current}/${matchesCount.total}`:'无匹配';});
+let pdfFindState=FindState.FOUND;
+function renderFindCount(matchesCount={}){
+  const {current=0,total=0}=matchesCount;
+  $('find-count').textContent=!$('pdf-find').value?'':pdfFindState===FindState.PENDING?'正在搜索…':
+    total>0?`${current}/${total}`:pdfFindState===FindState.NOT_FOUND?'无匹配':'正在搜索…';
+}
+eventBus.on('updatefindmatchescount',({matchesCount})=>{
+  if(findController.state?.query!==$('pdf-find').value)return;
+  renderFindCount(matchesCount);
+});
+eventBus.on('updatefindcontrolstate',({state:findState,matchesCount,rawQuery})=>{
+  if(rawQuery!==$('pdf-find').value)return;
+  pdfFindState=findState;renderFindCount(matchesCount);
+});
 eventBus.on('pagerendered',({pageNumber,error})=>{if(error)toast('此页渲染失败，可尝试重新打开书籍');if(state.book&&pageNumber===currentPage()){$('pdf-loading').hidden=true;scheduleFit();}});
 function renderOutline(){
   const query=$('outline-search').value.toLowerCase();$('outline-list').replaceChildren();
@@ -142,7 +155,10 @@ bind('pdf-zoom','change',()=>{viewer.currentScaleValue=scaleValue($('pdf-zoom').
 function toggleOutline(show){$('outline-pane').style.display=show?'flex':'none';$('show-outline').hidden=show;requestAnimationFrame(()=>{if(state.doc)viewer.currentScaleValue=scaleValue($('pdf-zoom').value);});}
 bind('hide-outline','click',()=>toggleOutline(false));bind('show-outline','click',()=>toggleOutline(true));
 bind('find-toggle','click',()=>{$('find-bar').hidden=!$('find-bar').hidden;if(!$('find-bar').hidden)$('pdf-find').focus();});
-function find(again=false,previous=false){eventBus.dispatch('find',{source:window,type:again?'again':'',query:$('pdf-find').value,phraseSearch:true,caseSensitive:false,entireWord:false,highlightAll:true,findPrevious:previous});}
+function find(again=false,previous=false){
+  pdfFindState=FindState.PENDING;renderFindCount();
+  eventBus.dispatch('find',{source:window,type:again?'again':'',query:$('pdf-find').value,phraseSearch:true,caseSensitive:false,entireWord:false,highlightAll:true,findPrevious:previous});
+}
 bind('pdf-find','input',()=>find());bind('find-next','click',()=>find(true));bind('find-prev','click',()=>find(true,true));
 bind('pdf-find','keydown',e=>{if(e.key==='Enter'){e.preventDefault();find(true,e.shiftKey);}});
 bind('find-close','click',()=>{$('find-bar').hidden=true;eventBus.dispatch('findbarclose',{source:window});});
@@ -153,6 +169,7 @@ async function openBook(id){
   const openId=++state.opening;++state.polling;state.job=null;
   state.restoring=true;clearTimeout(state.progressTimer);state.selected=null;state.pendingSelection=null;setCrop(false);
   $('context-chip').hidden=true;$('selection-action').hidden=true;$('pdf-loading').hidden=false;$('find-bar').hidden=true;
+  $('pdf-find').value='';pdfFindState=FindState.FOUND;renderFindCount();
   $('library').hidden=true;$('reader').hidden=false;
   try {
     if(state.task)await state.task.destroy();

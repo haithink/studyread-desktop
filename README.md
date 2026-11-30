@@ -5,6 +5,10 @@
 与用于英文外刊的 [刊读](https://github.com/haithink/magread-desktop) 分开维护。
 理读不生成整书摘要，重点是 **原版 PDF + 章节导航 + 可持续的学习对话**。
 
+v0.1.2 修复 PDF 正文已有高亮、搜索栏却显示「无匹配」或计数不更新的问题。
+搜索栏显示当前匹配序号和匹配总数；尚在搜索时显示「正在搜索…」，仅确实找不到时显示「无匹配」。
+支持上一处、下一处及首尾循环后的计数更新，清空搜索或切换书籍会清除旧提示。
+
 ## 实际界面
 
 以下截图来自 David Morin 的《Introduction to Classical Mechanics: With Problems and Solutions》。
